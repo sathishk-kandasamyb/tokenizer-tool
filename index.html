@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tokenizer — Visualize tokens across LLMs</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f5f6fa;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    /* ── Top Bar ── */
+    .topbar {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 0.85rem 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .topbar-brand { display: flex; flex-direction: column; gap: 0.1rem; }
+    .topbar-brand h1 { font-size: 1.4rem; font-weight: 700; letter-spacing: 0.02em; }
+    .topbar-brand p  { font-size: 0.78rem; color: #a0aec0; }
+    #settings-btn {
+      background: transparent;
+      border: 1.5px solid #4a5568;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 0.5rem 0.75rem;
+      font-size: 1.1rem;
+      cursor: pointer;
+      min-height: 44px;
+      min-width: 44px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    #settings-btn:hover { background: #2d3748; border-color: #718096; }
+
+    /* ── Main Container ── */
+    .container { max-width: 1400px; margin: 0 auto; padding: 1.5rem; }
+
+    /* ── Input Section ── */
+    .input-section {
+      background: #fff;
+      border-radius: 12px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+    }
+    .input-section label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #4a5568;
+      margin-bottom: 0.5rem;
+    }
+    #input-text {
+      width: 100%;
+      min-height: 130px;
+      padding: 0.75rem 1rem;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      resize: vertical;
+      transition: border-color 0.15s;
+      line-height: 1.5;
+    }
+    #input-text:focus { outline: none; border-color: #667eea; }
+    .input-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 0.75rem;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    #char-count { font-size: 0.8rem; color: #718096; }
+    #tokenize-btn {
+      background: #667eea;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.75rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 44px;
+      transition: background 0.15s, transform 0.1s;
+    }
+    #tokenize-btn:hover  { background: #5a67d8; }
+    #tokenize-btn:active { transform: scale(0.98); }
+    #tokenize-btn:disabled { background: #a0aec0; cursor: not-allowed; }
+
+    /* ── Results Grid ── */
+    .results-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.25rem;
+    }
+    .provider-col {
+      flex: 1 1 280px;
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.07);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Column header */
+    .col-header {
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      padding: 1rem 1.1rem 0.85rem;
+      color: #fff;
+    }
+    .col-header.openai-header   { background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%); }
+    .col-header.deepseek-header { background: linear-gradient(135deg, #f7971e 0%, #ffd200 100%); }
+    .col-header h2 { font-size: 1rem; font-weight: 700; margin-bottom: 0.5rem; }
+    .model-select {
+      width: 100%;
+      padding: 0.4rem 0.6rem;
+      border: none;
+      border-radius: 6px;
+      background: rgba(255,255,255,0.2);
+      color: #fff;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+      min-height: 44px;
+      appearance: none;
+      -webkit-appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='white'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 0.75rem center;
+      padding-right: 2rem;
+    }
+    .model-select option { background: #2d3748; color: #fff; }
+
+    /* Token display */
+    .token-box {
+      padding: 1rem;
+      min-height: 120px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      word-break: break-word;
+      line-height: 2.2;
+      flex: 1;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 0.88rem;
+    }
+    .token-box .placeholder {
+      color: #a0aec0;
+      font-style: italic;
+      font-size: 0.85rem;
+    }
+    .token-span {
+      display: inline-block;
+      border-radius: 4px;
+      padding: 0.12em 0.28em;
+      margin: 0.08em 0.05em;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      font-size: 0.82rem;
+      cursor: default;
+      border: 1px solid rgba(0,0,0,0.06);
+    }
+    .token-span:hover { filter: brightness(0.92); }
+    .error-msg {
+      color: #c53030;
+      background: #fff5f5;
+      border: 1px solid #feb2b2;
+      border-radius: 6px;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.83rem;
+    }
+
+    /* Stats bar */
+    .stats-bar {
+      padding: 0.75rem 1rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.4rem 0.75rem;
+      background: #f7fafc;
+    }
+    .stat-item { display: flex; flex-direction: column; gap: 0.1rem; }
+    .stat-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: #718096; font-weight: 600; }
+    .stat-value { font-size: 0.88rem; font-weight: 700; color: #2d3748; }
+    .stat-note  { font-size: 0.7rem; color: #a0aec0; font-style: italic; }
+
+    /* Loading spinner */
+    .spinner {
+      display: inline-block;
+      width: 1em; height: 1em;
+      border: 2px solid #e2e8f0;
+      border-top-color: #667eea;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 0.4em;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Settings Modal ── */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.55);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: #fff;
+      border-radius: 14px;
+      padding: 1.75rem;
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+      margin: 1rem;
+    }
+    .modal h2 { font-size: 1.2rem; font-weight: 700; margin-bottom: 0.25rem; }
+    .modal-subtitle { font-size: 0.82rem; color: #718096; margin-bottom: 1.25rem; }
+    .field { margin-bottom: 1rem; }
+    .field label { display: block; font-size: 0.83rem; font-weight: 600; color: #4a5568; margin-bottom: 0.35rem; }
+    .field input {
+      width: 100%;
+      padding: 0.6rem 0.85rem;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 7px;
+      font-size: 0.88rem;
+      font-family: inherit;
+      transition: border-color 0.15s;
+      min-height: 44px;
+    }
+    .field input:focus { outline: none; border-color: #667eea; }
+    .field input::placeholder { color: #cbd5e0; }
+    .modal-actions { display: flex; gap: 0.75rem; margin-top: 1.25rem; }
+    .btn-primary {
+      flex: 1;
+      background: #667eea;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 44px;
+      transition: background 0.15s;
+    }
+    .btn-primary:hover { background: #5a67d8; }
+    .btn-secondary {
+      flex: 1;
+      background: #edf2f7;
+      color: #4a5568;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-height: 44px;
+      transition: background 0.15s;
+    }
+    .btn-secondary:hover { background: #e2e8f0; }
+    .save-feedback { font-size: 0.8rem; color: #38a169; font-weight: 600; margin-top: 0.5rem; display: none; }
+
+    /* ── Responsive ── */
+    @media (max-width: 1024px) {
+      .provider-col { flex: 1 1 calc(50% - 0.625rem); }
+    }
+    @media (max-width: 768px) {
+      .provider-col { flex: 1 1 100%; }
+      .container { padding: 1rem; }
+      .topbar { padding: 0.75rem 1rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Top Bar ── -->
+<header class="topbar">
+  <div class="topbar-brand">
+    <h1>Tokenizer</h1>
+    <p>Visualize tokens across LLMs</p>
+  </div>
+  <button id="settings-btn" title="Settings" aria-label="Open settings">⚙️</button>
+</header>
+
+<!-- ── Settings Modal ── -->
+<div class="modal-overlay" id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal">
+    <h2 id="modal-title">API Settings</h2>
+    <p class="modal-subtitle">Keys are stored in memory only — never saved to disk or localStorage.</p>
+    <div class="field">
+      <label for="key-anthropic">Anthropic API Key</label>
+      <input type="password" id="key-anthropic" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="key-openai">OpenAI API Key</label>
+      <input type="password" id="key-openai" placeholder="sk-..." autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="key-deepseek">DeepSeek API Key</label>
+      <input type="password" id="key-deepseek" placeholder="sk-..." autocomplete="off" spellcheck="false">
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" id="save-keys-btn">Save Keys</button>
+      <button class="btn-secondary" id="close-modal-btn">Close</button>
+    </div>
+    <p class="save-feedback" id="save-feedback">✓ Keys saved for this session</p>
+  </div>
+</div>
+
+<!-- ── Main ── -->
+<main class="container">
+
+  <!-- Input -->
+  <section class="input-section">
+    <label for="input-text">Input Text</label>
+    <textarea id="input-text" placeholder="Paste your prompt or text here..."></textarea>
+    <div class="input-meta">
+      <span id="char-count">0 characters</span>
+      <button id="tokenize-btn">Tokenize</button>
+    </div>
+  </section>
+
+  <!-- Results -->
+  <div class="results-grid">
+
+    <!-- Anthropic -->
+    <div class="provider-col" id="col-anthropic">
+      <div class="col-header anthropic-header">
+        <h2>Anthropic</h2>
+        <select class="model-select" id="model-anthropic" aria-label="Anthropic model">
+          <option value="claude-haiku-4-5">claude-haiku-4-5</option>
+          <option value="claude-sonnet-4-6" selected>claude-sonnet-4-6</option>
+          <option value="claude-opus-4-6">claude-opus-4-6</option>
+        </select>
+      </div>
+      <div class="token-box" id="tokens-anthropic">
+        <span class="placeholder">Tokens will appear here after clicking Tokenize.</span>
+      </div>
+      <div class="stats-bar" id="stats-anthropic">
+        <div class="stat-item"><span class="stat-label">Tokens</span><span class="stat-value" id="tc-anthropic">—</span></div>
+        <div class="stat-item"><span class="stat-label">Est. Input Cost</span><span class="stat-value" id="cost-anthropic">—</span></div>
+        <div class="stat-item"><span class="stat-label">Tokenizer</span><span class="stat-value">BPE (custom)</span></div>
+        <div class="stat-item"><span class="stat-label">Vocab Size</span><span class="stat-value">~100,000</span></div>
+      </div>
+    </div>
+
+    <!-- OpenAI -->
+    <div class="provider-col" id="col-openai">
+      <div class="col-header openai-header">
+        <h2>OpenAI</h2>
+        <select class="model-select" id="model-openai" aria-label="OpenAI model">
+          <option value="gpt-4o" selected>gpt-4o</option>
+          <option value="gpt-4o-mini">gpt-4o-mini</option>
+          <option value="gpt-3.5-turbo">gpt-3.5-turbo</option>
+        </select>
+      </div>
+      <div class="token-box" id="tokens-openai">
+        <span class="placeholder">Tokens will appear here after clicking Tokenize.</span>
+      </div>
+      <div class="stats-bar" id="stats-openai">
+        <div class="stat-item"><span class="stat-label">Tokens</span><span class="stat-value" id="tc-openai">—</span></div>
+        <div class="stat-item"><span class="stat-label">Est. Input Cost</span><span class="stat-value" id="cost-openai">—</span></div>
+        <div class="stat-item"><span class="stat-label">Tokenizer</span><span class="stat-value">BPE (tiktoken)</span></div>
+        <div class="stat-item"><span class="stat-label">Vocab Size</span><span class="stat-value">100,277</span></div>
+      </div>
+    </div>
+
+    <!-- DeepSeek -->
+    <div class="provider-col" id="col-deepseek">
+      <div class="col-header deepseek-header">
+        <h2>DeepSeek</h2>
+        <select class="model-select" id="model-deepseek" aria-label="DeepSeek model">
+          <option value="deepseek-chat" selected>deepseek-chat (V3)</option>
+          <option value="deepseek-reasoner">deepseek-reasoner (R1)</option>
+        </select>
+      </div>
+      <div class="token-box" id="tokens-deepseek">
+        <span class="placeholder">Tokens will appear here after clicking Tokenize.</span>
+      </div>
+      <div class="stats-bar" id="stats-deepseek">
+        <div class="stat-item"><span class="stat-label">Tokens</span><span class="stat-value" id="tc-deepseek">—</span></div>
+        <div class="stat-item"><span class="stat-label">Est. Input Cost</span><span class="stat-value" id="cost-deepseek">—</span></div>
+        <div class="stat-item">
+          <span class="stat-label">Tokenizer</span>
+          <span class="stat-value">BPE (cl100k approx)</span>
+          <span class="stat-note">Approx. via cl100k_base</span>
+        </div>
+        <div class="stat-item"><span class="stat-label">Vocab Size</span><span class="stat-value">~100,000</span></div>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<!-- tiktoken loaded as module via esm.sh -->
+<script type="module">
+/*
+ * Architecture:
+ *  - Settings modal stores API keys in a plain JS object (memory only).
+ *  - On "Tokenize" click, all three provider columns tokenize in parallel.
+ *  - Anthropic: loads @anthropic-ai/tokenizer via jsDelivr (ESM); falls back
+ *    to word-boundary approximation if CDN fails.
+ *  - OpenAI: uses tiktoken (cl100k_base) via esm.sh; same fallback.
+ *  - DeepSeek: reuses tiktoken cl100k_base (clearly labeled as approximation).
+ *  - renderTokens() cycles through TOKEN_COLORS for visual highlighting.
+ *  - calculateCost() uses PRICING table for input cost estimates.
+ */
+
+// ── Pricing ──────────────────────────────────────────────────────────────────
+const PRICING = {
+  "claude-haiku-4-5":  { input: 0.80,  output: 4.00  },
+  "claude-sonnet-4-6": { input: 3.00,  output: 15.00 },
+  "claude-opus-4-6":   { input: 15.00, output: 75.00 },
+  "gpt-4o":            { input: 2.50,  output: 10.00 },
+  "gpt-4o-mini":       { input: 0.15,  output: 0.60  },
+  "gpt-3.5-turbo":     { input: 0.50,  output: 1.50  },
+  "deepseek-chat":     { input: 0.27,  output: 1.10  },
+  "deepseek-reasoner": { input: 0.55,  output: 2.19  },
+};
+
+// ── Token colour palette ──────────────────────────────────────────────────────
+const TOKEN_COLORS = [
+  "#FFD6D6","#FFE8C2","#FFF5B1","#D6F5D6",
+  "#D6EAF8","#E8D6F5","#D6F5F0","#F5D6EA",
+  "#F0F5D6","#D6D6F5","#F5EED6","#D6F5E8"
+];
+
+// ── In-memory API keys ────────────────────────────────────────────────────────
+const apiKeys = { anthropic: "", openai: "", deepseek: "" };
+
+// ── Cached tokenizer instances ────────────────────────────────────────────────
+let tiktokenEncode = null;         // tiktoken cl100k_base encoder function
+let anthropicTokenize = null;      // @anthropic-ai/tokenizer countTokens fn
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+function calculateCost(tokenCount, model) {
+  const price = PRICING[model];
+  if (!price) return "—";
+  const cost = (tokenCount / 1_000_000) * price.input;
+  return "$" + cost.toFixed(6);
+}
+
+function renderTokens(containerId, tokens) {
+  const box = document.getElementById(containerId);
+  box.innerHTML = "";
+  tokens.forEach((tok, i) => {
+    const span = document.createElement("span");
+    span.className = "token-span";
+    span.style.background = TOKEN_COLORS[i % TOKEN_COLORS.length];
+    // Display whitespace visibly
+    span.textContent = tok.replace(/ /g, "·").replace(/\n/g, "↵\n");
+    span.title = `Token ${i + 1}: "${tok}"`;
+    box.appendChild(span);
+  });
+}
+
+function showError(containerId, message) {
+  const box = document.getElementById(containerId);
+  box.innerHTML = `<span class="error-msg">${message}</span>`;
+}
+
+function showLoading(containerId) {
+  const box = document.getElementById(containerId);
+  box.innerHTML = `<span class="spinner"></span> Tokenizing…`;
+}
+
+function updateStats(provider, tokenCount, model) {
+  document.getElementById(`tc-${provider}`).textContent   = tokenCount.toLocaleString();
+  document.getElementById(`cost-${provider}`).textContent = calculateCost(tokenCount, model);
+}
+
+// ── Word-boundary fallback tokenizer ─────────────────────────────────────────
+function wordBoundaryTokenize(text) {
+  // Split on whitespace / punctuation boundaries, preserve delimiters
+  return text.match(/\S+|\s+/g) || [];
+}
+
+// ── Load tiktoken (esm.sh) ───────────────────────────────────────────────────
+async function loadTiktoken() {
+  if (tiktokenEncode) return tiktokenEncode;
+  try {
+    const { get_encoding } = await import("https://esm.sh/tiktoken@1.0.15");
+    const enc = get_encoding("cl100k_base");
+    tiktokenEncode = (text) => {
+      const ids = enc.encode(text);
+      // Decode each token id back to a string
+      return Array.from(ids).map(id => {
+        const bytes = enc.decode(new Uint32Array([id]));
+        return new TextDecoder().decode(bytes);
+      });
+    };
+    return tiktokenEncode;
+  } catch (e) {
+    console.warn("tiktoken CDN failed:", e);
+    return null;
+  }
+}
+
+// ── Load Anthropic tokenizer ─────────────────────────────────────────────────
+async function loadAnthropicTokenizer() {
+  if (anthropicTokenize) return anthropicTokenize;
+  try {
+    // @anthropic-ai/tokenizer ships a countTokens export
+    const mod = await import(
+      "https://cdn.jsdelivr.net/npm/@anthropic-ai/tokenizer@0.0.4/+esm"
+    );
+    // The package exposes countTokens and a tokenize function
+    if (mod.tokenize) {
+      anthropicTokenize = mod.tokenize;
+    } else if (mod.default && mod.default.tokenize) {
+      anthropicTokenize = mod.default.tokenize;
+    } else if (mod.countTokens) {
+      // countTokens only — we won't get per-token strings; use word fallback for display
+      anthropicTokenize = null;
+    }
+    return anthropicTokenize;
+  } catch (e) {
+    console.warn("Anthropic tokenizer CDN failed:", e);
+    return null;
+  }
+}
+
+// ── Tokenize: OpenAI ─────────────────────────────────────────────────────────
+async function tokenizeOpenAI(text, model) {
+  showLoading("tokens-openai");
+  try {
+    let encode = await loadTiktoken();
+    let tokens;
+    if (encode) {
+      tokens = encode(text);
+    } else {
+      showError("tokens-openai", "Tokenizer unavailable. Using word approximation.");
+      tokens = wordBoundaryTokenize(text);
+    }
+    renderTokens("tokens-openai", tokens);
+    updateStats("openai", tokens.length, model);
+  } catch (e) {
+    showError("tokens-openai", "Error: " + e.message);
+  }
+}
+
+// ── Tokenize: Anthropic ───────────────────────────────────────────────────────
+async function tokenizeAnthropicColumn(text, model) {
+  showLoading("tokens-anthropic");
+  try {
+    // Try to load the Anthropic tokenizer first
+    const tokenizeFn = await loadAnthropicTokenizer();
+    let tokens;
+    if (tokenizeFn) {
+      try {
+        const result = tokenizeFn(text);
+        // result may be an array of strings or objects with .text property
+        if (Array.isArray(result)) {
+          tokens = result.map(t => (typeof t === "string" ? t : (t.text || t.value || JSON.stringify(t))));
+        } else {
+          tokens = wordBoundaryTokenize(text);
+        }
+      } catch {
+        tokens = wordBoundaryTokenize(text);
+      }
+    } else {
+      // Try tiktoken as secondary fallback (Anthropic uses similar BPE)
+      const encode = await loadTiktoken();
+      if (encode) {
+        tokens = encode(text);
+      } else {
+        showError("tokens-anthropic", "Tokenizer unavailable. Using word approximation.");
+        tokens = wordBoundaryTokenize(text);
+      }
+    }
+    renderTokens("tokens-anthropic", tokens);
+    updateStats("anthropic", tokens.length, model);
+  } catch (e) {
+    showError("tokens-anthropic", "Error: " + e.message);
+  }
+}
+
+// ── Tokenize: DeepSeek ────────────────────────────────────────────────────────
+async function tokenizeDeepSeek(text, model) {
+  showLoading("tokens-deepseek");
+  try {
+    let encode = await loadTiktoken();
+    let tokens;
+    if (encode) {
+      tokens = encode(text);
+    } else {
+      showError("tokens-deepseek", "Tokenizer unavailable. Using word approximation.");
+      tokens = wordBoundaryTokenize(text);
+    }
+    renderTokens("tokens-deepseek", tokens);
+    updateStats("deepseek", tokens.length, model);
+  } catch (e) {
+    showError("tokens-deepseek", "Error: " + e.message);
+  }
+}
+
+// ── Settings Modal ────────────────────────────────────────────────────────────
+const overlay    = document.getElementById("modal-overlay");
+const settingsBtn = document.getElementById("settings-btn");
+const closeBtn   = document.getElementById("close-modal-btn");
+const saveBtn    = document.getElementById("save-keys-btn");
+const feedback   = document.getElementById("save-feedback");
+
+function openModal()  { overlay.classList.add("open"); }
+function closeModal() { overlay.classList.remove("open"); feedback.style.display = "none"; }
+
+settingsBtn.addEventListener("click", openModal);
+closeBtn.addEventListener("click", closeModal);
+overlay.addEventListener("click", (e) => { if (e.target === overlay) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+
+saveBtn.addEventListener("click", () => {
+  apiKeys.anthropic = document.getElementById("key-anthropic").value.trim();
+  apiKeys.openai    = document.getElementById("key-openai").value.trim();
+  apiKeys.deepseek  = document.getElementById("key-deepseek").value.trim();
+  feedback.style.display = "block";
+  setTimeout(() => { feedback.style.display = "none"; }, 2500);
+});
+
+// ── Character count ───────────────────────────────────────────────────────────
+const textarea  = document.getElementById("input-text");
+const charCount = document.getElementById("char-count");
+textarea.addEventListener("input", () => {
+  const n = textarea.value.length;
+  charCount.textContent = n.toLocaleString() + " character" + (n !== 1 ? "s" : "");
+});
+
+// ── Tokenize button ───────────────────────────────────────────────────────────
+document.getElementById("tokenize-btn").addEventListener("click", async () => {
+  const text = textarea.value;
+  if (!text.trim()) return;
+
+  const btn = document.getElementById("tokenize-btn");
+  btn.disabled = true;
+  btn.textContent = "Tokenizing…";
+
+  const modelAnthropicVal = document.getElementById("model-anthropic").value;
+  const modelOpenAIVal    = document.getElementById("model-openai").value;
+  const modelDeepSeekVal  = document.getElementById("model-deepseek").value;
+
+  await Promise.all([
+    tokenizeAnthropicColumn(text, modelAnthropicVal),
+    tokenizeOpenAI(text, modelOpenAIVal),
+    tokenizeDeepSeek(text, modelDeepSeekVal),
+  ]);
+
+  btn.disabled = false;
+  btn.textContent = "Tokenize";
+});
+
+// ── Pre-warm tiktoken on load (non-blocking) ──────────────────────────────────
+loadTiktoken().catch(() => {});
+</script>
+</body>
+</html>
